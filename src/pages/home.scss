@@ -1,0 +1,384 @@
+
+/* RWANDAFLIX — CINEMATIC HOMEPAGE */
+
+.rf-home {
+    width: 100%;
+    color: var(--text);
+    padding-bottom: 30px;
+}
+
+/* HERO SECTION */
+
+.rf-hero {
+    position: relative;
+    min-height: 620px;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    border-radius: 22px;
+    background: #101015;
+    isolation: isolate;
+    margin-bottom: 48px;
+}
+
+.rf-hero-image {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center 35%;
+    filter: brightness(0.46) saturate(0.85);
+    transform: scale(1.05);
+    z-index: -2;
+}
+
+.rf-hero-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        rgba(5, 5, 10, 0.98) 0%,
+        rgba(8, 9, 17, 0.91) 35%,
+        rgba(8, 9, 17, 0.35) 100%
+    );
+    z-index: -1;
+}
+
+.rf-hero-content {
+    position: relative;
+    width: min(100%, 760px);
+    padding: 60px 55px;
+    z-index: 2;
+}
+
+.rf-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #d6a64c;
+    font-size: 12px;
+    letter-spacing: 3px;
+    font-weight: 800;
+    margin-bottom: 24px;
+}
+
+.rf-gold-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #d6a64c;
+    box-shadow: 0 0 15px rgba(214,166,76,0.6);
+}
+
+.rf-welcome {
+    color: #dadada;
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+
+.rf-hero h1 {
+    font-size: clamp(42px, 6vw, 76px);
+    line-height: 1.05;
+    font-weight: 900;
+    letter-spacing: -2px;
+    margin-bottom: 22px;
+    color: #ffffff;
+}
+
+.rf-hero h1 span {
+    color: #e50914;
+}
+
+.rf-hero-description {
+    max-width: 520px;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #c5c5cd;
+    margin-bottom: 30px;
+}
+
+.rf-featured-info {
+    margin-bottom: 30px;
+    max-width: 510px;
+}
+
+.rf-featured-label {
+    color: #d6a64c;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+}
+
+.rf-featured-info h2 {
+    margin: 10px 0;
+    font-size: 27px;
+    color: #fff;
+}
+
+.rf-featured-info p {
+    color: #c5c5cd;
+    line-height: 1.7;
+    font-size: 14px;
+}
+
+.rf-movie-meta {
+    display: flex;
+    gap: 18px;
+    color: #d6a64c;
+    font-weight: 700;
+    margin: 12px 0;
+    font-size: 13px;
+}
+
+.rf-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.rf-btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    padding: 14px 24px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 800;
+    transition: transform .25s ease, background .25s ease;
+}
+
+.rf-btn:hover {
+    transform: translateY(-3px);
+}
+
+.rf-btn-primary {
+    background: #e50914;
+    color: #fff;
+}
+
+.rf-btn-primary:hover {
+    background: #b80712;
+    color: #fff;
+}
+
+.rf-btn-outline {
+    color: #fff;
+    border: 1px solid rgba(255,255,255,.35);
+    background: rgba(255,255,255,.07);
+    backdrop-filter: blur(8px);
+}
+
+.rf-btn-outline:hover {
+    background: rgba(255,255,255,.16);
+    color: #fff;
+}
+
+.rf-hero-number {
+    position: absolute;
+    bottom: 24px;
+    right: 30px;
+    color: rgba(255,255,255,.08);
+    font-size: clamp(28px, 5vw, 56px);
+    font-weight: 900;
+    letter-spacing: 5px;
+    pointer-events: none;
+}
+
+/* DISCOVERY STRIP */
+
+.rf-discover-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding: 26px 0;
+    margin-bottom: 48px;
+    border-bottom: 1px solid var(--border);
+}
+
+.rf-strip-eyebrow,
+.rf-section-eyebrow {
+    color: #d6a64c;
+    font-size: 11px;
+    letter-spacing: 2px;
+    font-weight: 800;
+}
+
+.rf-discover-strip h2 {
+    margin-top: 8px;
+    font-size: 25px;
+}
+
+.rf-discover-strip p {
+    color: var(--muted);
+}
+
+/* MOVIE SECTIONS */
+
+.rf-movie-section {
+    margin-bottom: 65px;
+}
+
+.rf-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-bottom: 25px;
+}
+
+.rf-section-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 9px 0;
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 800;
+}
+
+.rf-heading-accent {
+    width: 4px;
+    height: 27px;
+    border-radius: 5px;
+    background: #e50914;
+}
+
+.rf-section-heading p {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.rf-view-all {
+    color: #d6a64c;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.rf-view-all:hover {
+    color: #e50914;
+}
+
+.rf-movie-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fill, minmax(230px, 1fr));
+    gap: 22px;
+}
+
+/* MEMBERSHIP BANNER */
+
+.rf-membership {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    padding: 65px 45px;
+    background:
+        radial-gradient(
+            circle at 90% 10%,
+            rgba(214,166,76,.13),
+            transparent 40%
+        ),
+        linear-gradient(
+            135deg,
+            #22202b,
+            #111116 65%
+        );
+    border: 1px solid rgba(214,166,76,.18);
+}
+
+.rf-membership h2 {
+    font-size: clamp(26px, 4vw, 42px);
+    margin: 15px 0;
+    max-width: 650px;
+}
+
+.rf-membership p {
+    color: #bbbbc5;
+    line-height: 1.8;
+    max-width: 540px;
+    margin-bottom: 26px;
+}
+
+/* FOOTER */
+
+.rf-home-footer {
+    text-align: center;
+    padding: 45px 10px 12px;
+    border-top: 1px solid var(--border);
+}
+
+.rf-home-footer strong {
+    color: #e50914;
+    font-size: 24px;
+    letter-spacing: 3px;
+}
+
+.rf-home-footer p {
+    color: var(--muted);
+    margin-top: 8px;
+}
+
+/* RESPONSIVE DESIGN */
+
+@media (max-width: 768px) {
+    .rf-hero {
+        min-height: 570px;
+        border-radius: 15px;
+    }
+
+    .rf-hero-content {
+        padding: 42px 25px;
+    }
+
+    .rf-hero-overlay {
+        background: linear-gradient(
+            90deg,
+            rgba(5,5,10,.96),
+            rgba(5,5,10,.65)
+        );
+    }
+
+    .rf-hero h1 {
+        letter-spacing: -1px;
+    }
+
+    .rf-featured-info h2 {
+        font-size: 22px;
+    }
+
+    .rf-movie-grid {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .rf-membership {
+        padding: 40px 25px;
+    }
+}
+
+@media (max-width: 480px) {
+    .rf-hero-content {
+        padding: 35px 20px;
+    }
+
+    .rf-hero h1 {
+        font-size: 40px;
+    }
+
+    .rf-btn {
+        padding: 12px 17px;
+    }
+    
+    .rf-movie-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rf-hero-number {
+        font-size: 23px;
+    }
+}
