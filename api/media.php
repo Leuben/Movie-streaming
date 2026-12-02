@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 require_once '/var/www/RwandaFlix/backend/src/movie_api_common.php';
+apiHeaders();
+// Status can change while a URL stays constant. Never let a browser or shared
+// intermediary reuse a previously public response after content is withdrawn.
+header('Cache-Control: private, no-store, max-age=0');
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -14,13 +18,20 @@ if (!in_array($type, ['poster', 'movie'], true)) {
 }
 
 try {
-    $pdo = getDatabaseConnection();
-    $stmt = $pdo->prepare('SELECT poster_file, movie_file FROM movies WHERE id = ? LIMIT 1');
+    $pdo = apiDb();
+    $stmt = $pdo->prepare(
+        'SELECT poster_file, movie_file, publication_status, availability
+         FROM movies WHERE id = ? LIMIT 1'
+    );
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     if (!$row) {
         apiJson(404, ['error' => 'Media not found']);
     }
+    // Apply the same rule to posters and videos before touching storage or
+    // interpreting Range. Administrators are checked against the live DB role.
+    apiRequireMovieVisibility($pdo, $row);
+
     $name = $type === 'poster' ? $row['poster_file'] : $row['movie_file'];
     if (!is_string($name) || !preg_match('/^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|webm)$/D', $name)) {
         apiJson(404, ['error' => 'Media not found']);
@@ -48,17 +59,39 @@ try {
             header('Content-Range: bytes */' . $size);
             apiJson(416, ['error' => 'Unsupported byte range']);
         }
+        // Compare decimal strings to a bounded integer before casting. This
+        // avoids overflow while allowing valid oversized ends/suffixes to clamp.
+        $compareOffset = static function (string $digits, int $bound): int {
+            $normalized = ltrim($digits, '0');
+            $normalized = $normalized === '' ? '0' : $normalized;
+            $boundText = (string) $bound;
+            if (strlen($normalized) !== strlen($boundText)) {
+                return strlen($normalized) <=> strlen($boundText);
+            }
+            return strcmp($normalized, $boundText) <=> 0;
+        };
+
         if ($matches[1] === '') {
-            $suffix = (int) $matches[2];
-            if ($suffix < 1) {
+            $suffixText = ltrim($matches[2], '0');
+            if ($suffixText === '') {
                 header('Content-Range: bytes */' . $size);
                 apiJson(416, ['error' => 'Invalid byte range']);
             }
-            $start = max(0, $size - $suffix);
+            $start = $compareOffset($suffixText, $size) >= 0
+                ? 0
+                : $size - (int) $suffixText;
         } else {
-            $start = (int) $matches[1];
+            $startText = ltrim($matches[1], '0');
+            $startText = $startText === '' ? '0' : $startText;
+            if ($compareOffset($startText, $size - 1) > 0) {
+                header('Content-Range: bytes */' . $size);
+                apiJson(416, ['error' => 'Invalid byte range']);
+            }
+            $start = (int) $startText;
             if ($matches[2] !== '') {
-                $end = min($end, (int) $matches[2]);
+                $end = $compareOffset($matches[2], $size - 1) > 0
+                    ? $size - 1
+                    : (int) ltrim($matches[2], '0');
             }
         }
         if ($start >= $size || $end < $start) {
@@ -70,7 +103,7 @@ try {
     }
     header('Content-Type: ' . $mime);
     header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: public, max-age=300');
+    header('Cache-Control: private, no-store, max-age=0');
     header('Accept-Ranges: bytes');
     header('Content-Length: ' . ($end - $start + 1));
     header('Content-Disposition: inline');

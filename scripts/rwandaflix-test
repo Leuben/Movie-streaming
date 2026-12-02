@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# Install this file as root-owned /usr/local/sbin/rwandaflix-test. The source
+# copy in the repository intentionally refuses execution because it is not a
+# trusted root-owned launcher.
+if (( EUID != 0 )); then
+    echo "This launcher must be invoked through the approved root wrapper." >&2
+    exit 77
+fi
+script_path=$(readlink -f -- "$0")
+read -r script_uid script_mode < <(stat -c '%u %a' "$script_path")
+if [[ "$script_uid" != 0 ]] || (( (8#$script_mode & 0022) != 0 )); then
+    echo "The installed launcher is not protected by root ownership and permissions." >&2
+    exit 77
+fi
+
+if (( $# != 1 )); then
+    echo "Usage: rwandaflix-test {verify|fixtures|api|subscriptions|media|frontend}" >&2
+    exit 64
+fi
+suite=$1
+case "$suite" in
+    verify|fixtures|api|subscriptions|media|frontend) ;;
+    *) echo "Unsupported test suite." >&2; exit 64 ;;
+esac
+
+project=/var/www/RwandaFlix
+runner_config=/etc/rwandaflix-test/runner.env
+if [[ ! -r "$runner_config" ]]; then
+    echo "Protected test runner configuration is unavailable." >&2
+    exit 78
+fi
+
+# Drop every caller-provided variable before loading the root-controlled file.
+for name in $(compgen -e); do unset "$name"; done
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/var/lib/rwandaflix-test
+export TMPDIR="$HOME/tmp" TMP="$HOME/tmp" TEMP="$HOME/tmp"
+source "$runner_config"
+
+if [[ "${RF_TEST_DATABASE_NAME:-}" != 'RWANDAFLIX_test' \
+    || "${RF_TEST_DATABASE_ACCOUNT:-}" != 'rwandaflix_test@localhost' \
+    || "${RF_TEST_DATABASE_IDENTITY_ENABLED:-}" != '1' \
+    || "${RF_TEST_MODE:-}" != '1' \
+    || ${#RF_TEST_DATABASE_IDENTITY_TOKEN} -lt 32 ]]; then
+    echo "Protected test runner configuration failed validation." >&2
+    exit 78
+fi
+
+case "$suite" in
+    verify)
+        script="$project/tests/verify_database_isolation.php"
+        export RF_API_TEST_BASE_URL
+        ;;
+    fixtures)
+        script="$project/tests/prepare_isolated_fixtures.php"
+        export RF_MEDIA_TEST_BASE_URL
+        ;;
+    api)
+        script="$project/tests/api_tests.php"
+        export RF_API_TEST_BASE_URL RF_API_TEST_DATABASE_NAME RF_API_TEST_ISOLATED
+        ;;
+    subscriptions)
+        script="$project/tests/subscription_integrity_tests.php"
+        export RF_SUBSCRIPTION_TEST_BASE_URL RF_SUBSCRIPTION_TEST_DATABASE_NAME RF_SUBSCRIPTION_TEST_ISOLATED
+        ;;
+    media)
+        media_config=/var/lib/rwandaflix-test/media-fixtures.env
+        if [[ ! -r "$media_config" ]]; then
+            echo "Media fixture sessions have not been prepared." >&2
+            exit 78
+        fi
+        script="$project/tests/media_access_tests.php"
+        export RF_MEDIA_TEST_BASE_URL RF_MEDIA_TEST_DATABASE_NAME RF_MEDIA_TEST_ISOLATED_DATABASE
+        ;;
+    frontend)
+        script="$project/tests/frontend_checks.mjs"
+        ;;
+esac
+
+if [[ ! -r "$script" ]]; then
+    echo "Selected test script is unavailable." >&2
+    exit 78
+fi
+
+run_dir=$(mktemp -d /var/lib/rwandaflix-test/runs/"$suite".XXXXXXXX)
+chown rwandaflix-test:rwandaflix-test "$run_dir"
+chmod 0700 "$run_dir"
+echo "Private test run directory: $run_dir"
+export RF_TEST_WORK_DIR="$run_dir"
+export RF_TEST_CLI_CONTEXT=1
+unset RF_TEST_HTTP_CONTEXT || true
+
+if [[ "$suite" == frontend ]]; then
+    exec setpriv --reuid=rwandaflix-test --regid=rwandaflix-test --init-groups \
+        /usr/bin/node "$script"
+fi
+
+export RF_TEST_DATABASE_NAME RF_TEST_DATABASE_ACCOUNT RF_TEST_DATABASE_IDENTITY_ENABLED RF_TEST_MODE
+export RF_TEST_DATABASE_IDENTITY_TOKEN
+if [[ "$suite" == api ]]; then
+    exec setpriv --reuid=rwandaflix-test --regid=rwandaflix-test --init-groups \
+        /usr/bin/php -d "sys_temp_dir=$TMPDIR" "$script"
+elif [[ "$suite" == subscriptions ]]; then
+    exec setpriv --reuid=rwandaflix-test --regid=rwandaflix-test --init-groups \
+        /usr/bin/php -d "sys_temp_dir=$TMPDIR" "$script"
+elif [[ "$suite" == media ]]; then
+    exec setpriv --reuid=rwandaflix-test --regid=rwandaflix-test --init-groups \
+        /bin/bash -c 'set -euo pipefail; source "$1"; export RF_MEDIA_TEST_ADMIN_COOKIE RF_MEDIA_TEST_USER_COOKIE RF_MEDIA_TEST_DEMOTED_ADMIN_COOKIE RF_MEDIA_TEST_DEMOTED_ADMIN_USER_ID RF_MEDIA_TEST_PUBLISHED_ID RF_MEDIA_TEST_DRAFT_ID RF_MEDIA_TEST_ARCHIVED_ID RF_MEDIA_TEST_UNAVAILABLE_ID RF_MEDIA_TEST_PUBLISHED_THUMBNAIL RF_MEDIA_TEST_DRAFT_THUMBNAIL RF_MEDIA_TEST_ARCHIVED_THUMBNAIL RF_MEDIA_TEST_UNAVAILABLE_THUMBNAIL; exec /usr/bin/php -d "sys_temp_dir=$TMPDIR" "$2"' \
+        rwandaflix-media "$media_config" "$script"
+else
+    exec setpriv --reuid=rwandaflix-test --regid=rwandaflix-test --init-groups \
+        /usr/bin/php -d "sys_temp_dir=$TMPDIR" "$script"
+fi

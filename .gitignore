@@ -57,3 +57,12 @@ backend/src/create_admin.php
 # Database backups
 *.sql.gz
 *.sql.bak
+
+# Local database configuration — never commit
+/backend/config/database.php
+
+# Temporary backup and test files
+*.original
+*.root-backup
+*.bak
+/api/test_database_identity.php

@@ -1,6 +1,6 @@
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button, TextField, Typography } from '@mui/material';
 import { useData } from '../context/DataContent';
 import { validateEmail, validatePassword } from '../utils/validation';
@@ -38,7 +38,7 @@ export default function Login() {
                 return;
             }
 
-            navigate('/dashboard', { replace: true });
+            navigate(result.user?.role === 'admin' ? '/dashboard' : '/', { replace: true });
         } catch (error) {
             setError('Unable to log in. Please try again.');
         } finally {
@@ -101,6 +101,10 @@ export default function Login() {
 
                     <Typography style={styles.helpText}>
                         Enter the credentials of your registered RwandaFlix account.
+                    </Typography>
+
+                    <Typography style={styles.helpText}>
+                        New here? <Link to="/register">Create an account</Link>
                     </Typography>
                 </form>
             </div>

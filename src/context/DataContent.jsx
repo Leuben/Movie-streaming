@@ -1,45 +1,43 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiRequest, resetApiSession, SESSION_EXPIRED_EVENT } from '../api/client';
 
 const DataContext = createContext(null);
-const API = '/RwandaFlix/api';
 
-async function readJson(response) {
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        throw new Error(data.error || `Server returned HTTP ${response.status}`);
+const wrap = (fn) => async (...args) => {
+    try {
+        const data = await fn(...args);
+        return { success: true, ...data };
+    } catch (error) {
+        return { success: false, error: error.message || 'Request failed' };
     }
-    return data;
-}
-
-function asUser(user) {
-    return user ? { ...user, watchlist: [], subscription: null } : null;
-}
+};
 
 export const DataProvider = ({ children }) => {
-    // NO demo movies, hardcoded posters, trailers, or video paths.
-    // The database is the only source of movie records.
     const [movies, setMovies] = useState([]);
     const [moviesLoading, setMoviesLoading] = useState(true);
     const [moviesError, setMoviesError] = useState('');
     const [currentUser, setCurrentUser] = useState(null);
     const [authLoading, setAuthLoading] = useState(true);
+    const [sessionError, setSessionError] = useState('');
+    const [watchlist, setWatchlist] = useState([]);
+    const [watchlistError, setWatchlistError] = useState('');
 
-    const refreshMovies = useCallback(async () => {
+    const refreshMovies = useCallback(async (params = {}) => {
         setMoviesLoading(true);
         try {
-            const response = await fetch(`${API}/movies.php`, {
-                cache: 'no-store',
-                credentials: 'same-origin'
+            const query = new URLSearchParams();
+            Object.entries(params).forEach(([key, value]) => {
+                if (value !== '' && value !== undefined && value !== null && value !== 'All') {
+                    query.set(key, String(value));
+                }
             });
-            const data = await readJson(response);
-            if (!Array.isArray(data.movies)) {
-                throw new Error('Invalid movie list returned by server');
-            }
+            const suffix = query.toString() ? `?${query}` : '';
+            const data = await apiRequest(`movies.php${suffix}`);
+            if (!Array.isArray(data.movies)) throw new Error('Invalid movie list returned by server');
             setMovies(data.movies);
             setMoviesError('');
-            return { success: true };
+            return { success: true, ...data };
         } catch (error) {
-            console.error('RwandaFlix movie fetch:', error);
             setMoviesError(error.message || 'Unable to load movies');
             return { success: false, error: error.message };
         } finally {
@@ -47,125 +45,221 @@ export const DataProvider = ({ children }) => {
         }
     }, []);
 
-    useEffect(() => {
-        refreshMovies();
-    }, [refreshMovies]);
-
-    useEffect(() => {
-        let cancelled = false;
-        async function restoreSession() {
-            try {
-                const response = await fetch(`${API}/session.php`, {
-                    credentials: 'same-origin',
-                    cache: 'no-store'
-                });
-                const result = await readJson(response);
-                if (!cancelled) {
-                    setCurrentUser(result.authenticated ? asUser(result.user) : null);
-                }
-            } catch (error) {
-                console.error('RwandaFlix session restore:', error);
-                if (!cancelled) setCurrentUser(null);
-            } finally {
-                if (!cancelled) setAuthLoading(false);
-            }
+    const refreshSession = useCallback(async () => {
+        try {
+            const data = await apiRequest('session.php');
+            setCurrentUser(data.authenticated ? data.user : null);
+            setSessionError('');
+            return data;
+        } catch (error) {
+            setCurrentUser(null);
+            setSessionError(error.message || 'Unable to verify your session.');
+            return { authenticated: false, error: error.message || 'Unable to verify your session.' };
+        } finally {
+            setAuthLoading(false);
         }
-        restoreSession();
-        return () => { cancelled = true; };
     }, []);
 
-    const login = async ({ email, password }) => {
-        try {
-            const response = await fetch(`${API}/login.php`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'same-origin',
-                body: JSON.stringify({ email, password })
-            });
-            const result = await readJson(response);
-            setCurrentUser(asUser(result.user));
-            setAuthLoading(false);
-            return { success: true, user: result.user };
-        } catch (error) {
-            return { success: false, error: error.message || 'Unable to log in' };
-        }
-    };
+    useEffect(() => { refreshMovies(); }, [refreshMovies]);
+    useEffect(() => { refreshSession(); }, [refreshSession]);
 
-    const logout = async () => {
-        try {
-            const response = await fetch(`${API}/logout.php`, {
-                method: 'POST', credentials: 'same-origin'
-            });
-            await readJson(response);
+    useEffect(() => {
+        const onSessionExpired = () => {
+            resetApiSession();
             setCurrentUser(null);
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message || 'Unable to log out' };
-        }
-    };
+            setWatchlist([]);
+            setSessionError('Your session expired. Sign in again to continue.');
+        };
+        window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+        return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    }, []);
 
-    // This endpoint issues a one-time-for-session CSRF token to DB-confirmed admins.
-    const getAdminToken = async () => {
-        const response = await fetch(`${API}/admin_csrf.php`, {
-            credentials: 'same-origin', cache: 'no-store'
-        });
-        const result = await readJson(response);
-        return result.csrfToken;
-    };
-
-    const adminMutation = async (action, payload = new FormData()) => {
+    const refreshWatchlist = useCallback(async () => {
         try {
-            const csrfToken = await getAdminToken();
-            payload.set('csrf_token', csrfToken);
-            payload.set('action', action);
-            const response = await fetch(`${API}/admin_movie.php`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                body: payload
-            });
-            const result = await readJson(response);
-            // Refresh from MariaDB; don't manufacture a movie in React state.
-            const refreshed = await refreshMovies();
-            return {
-                success: true,
-                movie: result.movie,
-                warning: refreshed.success ? '' : 'Saved, but the movie list could not refresh.'
-            };
+            const data = await apiRequest('watchlist.php');
+            setWatchlist(data.watchlist || []);
+            setWatchlistError('');
+            return { success: true, watchlist: data.watchlist || [] };
         } catch (error) {
-            return { success: false, error: error.message || 'Movie request failed' };
+            setWatchlistError(error.message || 'Unable to load your watchlist.');
+            return { success: false, error: error.message || 'Unable to load your watchlist.' };
         }
-    };
+    }, []);
 
-    const addMovie = (formData) => adminMutation('create', formData);
-    const updateMovie = (id, formData) => {
-        formData.set('id', String(id));
-        return adminMutation('update', formData);
-    };
-    const deleteMovie = (id) => {
-        const body = new FormData();
-        body.set('id', String(id));
-        return adminMutation('delete', body);
-    };
+    useEffect(() => {
+        if (currentUser) refreshWatchlist();
+        else setWatchlist([]);
+    }, [currentUser, refreshWatchlist]);
 
-    // These existing features remain browser-only until their own DB tables exist.
-    const addToWatchlist = (id) => {
-        if (!currentUser) return;
-        setCurrentUser((prev) => ({
-            ...prev,
-            watchlist: prev.watchlist.includes(id) ? prev.watchlist : [...prev.watchlist, id]
-        }));
-    };
-    const removeFromWatchlist = (id) => {
-        if (!currentUser) return;
-        setCurrentUser((prev) => ({
-            ...prev,
-            watchlist: prev.watchlist.filter((movieId) => movieId !== id)
-        }));
-    };
-    const subscribe = (plan) => {
-        if (!currentUser) return;
-        setCurrentUser((prev) => ({ ...prev, subscription: plan }));
-    };
+    const login = wrap(async ({ email, password }) => {
+        resetApiSession();
+        const data = await apiRequest('login.php', { method: 'POST', json: { email, password } });
+        setCurrentUser(data.user || null);
+        setSessionError('');
+        setAuthLoading(false);
+        return data;
+    });
+
+    const register = wrap(async (payload) => {
+        resetApiSession();
+        const data = await apiRequest('register.php', { method: 'POST', json: payload });
+        setCurrentUser(data.user || null);
+        setSessionError('');
+        setAuthLoading(false);
+        return data;
+    });
+
+    const logout = wrap(async () => {
+        const data = await apiRequest('logout.php', { method: 'POST', csrf: true });
+        resetApiSession();
+        setCurrentUser(null);
+        setSessionError('');
+        setWatchlist([]);
+        setWatchlistError('');
+        return data;
+    });
+
+    /* ---------------------------- catalog ---------------------------- */
+    const catalog = wrap(async (params = {}) => apiRequest(`movies.php?${new URLSearchParams(
+        Object.entries(params).filter(([, value]) => value && value !== 'All')
+    )}`));
+    const getMovie = wrap(async (id) => apiRequest(`movie.php?id=${encodeURIComponent(id)}`));
+
+    /* ------------------------ movie administration ---------------------- */
+    const saveMovie = wrap(async ({ id, form }) => {
+        form.set('action', id ? 'update' : 'create');
+        if (id) form.set('id', String(id));
+        const data = await apiRequest('admin_movie.php', { method: 'POST', form, csrf: true });
+        await refreshMovies();
+        return data;
+    });
+    const archiveMovie = wrap(async (id) => {
+        const data = await apiRequest('admin_movie.php', {
+            method: 'POST', json: { action: 'archive', id }, csrf: true
+        });
+        await refreshMovies();
+        return data;
+    });
+    const restoreMovie = wrap(async (id) => {
+        const data = await apiRequest('admin_movie.php', {
+            method: 'POST', json: { action: 'restore', id }, csrf: true
+        });
+        await refreshMovies();
+        return data;
+    });
+    const setMovieStatus = wrap(async (id, publicationStatus, availability) => {
+        const data = await apiRequest('admin_movie.php', {
+            method: 'POST', json: { action: 'status', id, publicationStatus, availability }, csrf: true
+        });
+        await refreshMovies();
+        return data;
+    });
+    const adminMovies = wrap(async () => apiRequest('admin_movie.php'));
+
+    /* ------------------------- genres / actors -------------------------- */
+    const listGenres = wrap(async () => apiRequest('genres.php'));
+    const saveGenre = wrap(async (genre) => apiRequest('genres.php', {
+        method: genre.id ? 'PUT' : 'POST', json: genre, csrf: true
+    }));
+    const removeGenre = wrap(async (id) => apiRequest('genres.php', {
+        method: 'DELETE', json: { id }, csrf: true
+    }));
+    const listActors = wrap(async (q = '') => apiRequest(`actors.php?q=${encodeURIComponent(q)}`));
+    const saveActor = wrap(async (actor) => {
+        const form = new FormData();
+        form.set('_method', actor.id ? 'PUT' : 'POST');
+        Object.entries(actor).forEach(([key, value]) => {
+            if (value !== undefined && value !== null && key !== 'photo') form.set(key, String(value));
+        });
+        if (actor.photo) form.set('photo', actor.photo);
+        return apiRequest('actors.php', { method: 'POST', form, csrf: true });
+    });
+    const removeActor = wrap(async (id) => apiRequest('actors.php', {
+        method: 'DELETE', json: { id }, csrf: true
+    }));
+    const saveThumbnails = wrap(async (movieId, files) => {
+        const form = new FormData();
+        form.set('movie_id', String(movieId));
+        Array.from(files).forEach((file, index) => form.set(`thumbnails[${index}]`, file));
+        return apiRequest('movie_images.php', { method: 'POST', form, csrf: true });
+    });
+    const removeThumbnail = wrap(async (id) => apiRequest('movie_images.php', {
+        method: 'DELETE', json: { id }, csrf: true
+    }));
+
+    /* ------------------------------ profile ----------------------------- */
+    const getProfile = wrap(async () => apiRequest('profile.php'));
+    const updateProfile = wrap(async (payload) => apiRequest('profile.php', {
+        method: 'PUT', json: payload, csrf: true
+    }));
+    const uploadPhoto = wrap(async (file) => {
+        const form = new FormData();
+        form.set('photo', file);
+        const result = await apiRequest('profile_photo.php', { method: 'POST', form, csrf: true });
+        await refreshSession();
+        return result;
+    });
+    const changePassword = wrap(async (payload) => apiRequest('password.php', {
+        method: 'POST', json: payload, csrf: true
+    }));
+    const savePreferences = wrap(async (favouriteGenres) => apiRequest('preferences.php', {
+        method: 'PUT', json: { favouriteGenres }, csrf: true
+    }));
+
+    /* ------------------------- watchlist / activity ---------------------- */
+    const addToWatchlist = wrap(async (movieId) => {
+        const result = await apiRequest('watchlist.php', { method: 'POST', json: { movieId }, csrf: true });
+        if (result.success !== false) await refreshWatchlist();
+        return result;
+    });
+    const removeFromWatchlist = wrap(async (movieId) => {
+        const result = await apiRequest('watchlist.php', { method: 'DELETE', json: { movieId }, csrf: true });
+        if (result.success !== false) await refreshWatchlist();
+        return result;
+    });
+    const filteredWatchlist = wrap(async (params = {}) => apiRequest(
+        `watchlist.php?${new URLSearchParams(Object.entries(params).filter(([, value]) => value && value !== 'All'))}`
+    ));
+    const recordView = wrap(async (movieId, simulatedDurationSeconds = 0, completed = false) => apiRequest('viewing.php', {
+        method: 'POST',
+        json: { movieId, simulatedDurationSeconds, completed, device: 'browser' },
+        csrf: true
+    }));
+    const viewingHistory = wrap(async () => apiRequest('viewing.php'));
+    const recommendations = wrap(async () => apiRequest('recommendations.php'));
+    const generateRecommendations = wrap(async () => apiRequest('recommendations.php', {
+        method: 'POST', json: {}, csrf: true
+    }));
+    const adminRecommendationRuns = wrap(async () => apiRequest('recommendations.php?scope=admin'));
+
+    /* ----------------------- subscriptions / billing -------------------- */
+    const listPlans = wrap(async (all = false) => apiRequest(`subscription_plans.php${all ? '?scope=all' : ''}`));
+    const savePlan = wrap(async (plan) => apiRequest('subscription_plans.php', {
+        method: plan.id ? 'PUT' : 'POST', json: plan, csrf: true
+    }));
+    const archivePlan = wrap(async (id) => apiRequest('subscription_plans.php', {
+        method: 'DELETE', json: { id }, csrf: true
+    }));
+    const subscriptions = wrap(async () => apiRequest('subscriptions.php'));
+    const changeSubscription = wrap(async (payload) => apiRequest('subscriptions.php', {
+        method: 'POST', json: payload, csrf: true
+    }));
+    const processPayment = wrap(async (payload) => apiRequest('payment.php', {
+        method: 'POST', json: payload, csrf: true
+    }));
+    const billing = wrap(async (params = {}) => apiRequest(
+        `billing.php?${new URLSearchParams(Object.entries(params).filter(([, value]) => value && value !== 'All'))}`
+    ));
+
+    /* --------------------------- admin / reports ------------------------- */
+    const analytics = wrap(async () => apiRequest('analytics.php'));
+    const adminUsers = wrap(async () => apiRequest('admin_users.php'));
+    const updateUser = wrap(async (payload) => apiRequest('admin_users.php', {
+        method: 'PUT', json: payload, csrf: true
+    }));
+    const auditTrail = wrap(async (params = {}) => apiRequest(
+        `audit.php?${new URLSearchParams(Object.entries(params).filter(([, value]) => value))}`
+    ));
 
     const featuredMovies = useMemo(() => movies.filter((movie) => movie.isFeatured), [movies]);
     const movieStats = useMemo(() => ({
@@ -174,29 +268,28 @@ export const DataProvider = ({ children }) => {
             ? movies.reduce((sum, movie) => sum + Number(movie.rating), 0) / movies.length
             : 0
     }), [movies]);
+    const watchlistIds = useMemo(() => watchlist.map((movie) => Number(movie.id)), [watchlist]);
     const isLoggedIn = Boolean(currentUser);
     const isAdmin = currentUser?.role === 'admin';
 
     return (
         <DataContext.Provider value={{
-            movies,
-            moviesLoading,
-            moviesError,
-            refreshMovies,
-            featuredMovies,
-            movieStats,
-            addMovie,
-            updateMovie,
-            deleteMovie,
-            addToWatchlist,
-            removeFromWatchlist,
-            currentUser,
-            subscribe,
-            login,
-            logout,
-            authLoading,
-            isLoggedIn,
-            isAdmin
+            movies, moviesLoading, moviesError, refreshMovies, featuredMovies, movieStats,
+            catalog, getMovie,
+            currentUser, authLoading, sessionError, isLoggedIn, isAdmin,
+            login, register, logout, refreshSession,
+            saveMovie, archiveMovie, restoreMovie, setMovieStatus, adminMovies,
+            addMovie: (form) => saveMovie({ form }),
+            updateMovie: (id, form) => saveMovie({ id, form }),
+            deleteMovie: archiveMovie,
+            listGenres, saveGenre, removeGenre,
+            listActors, saveActor, removeActor, saveThumbnails, removeThumbnail,
+            getProfile, updateProfile, uploadPhoto, changePassword, savePreferences,
+            watchlist, watchlistError, watchlistIds, refreshWatchlist, addToWatchlist, removeFromWatchlist, filteredWatchlist,
+            recordView, viewingHistory, recommendations, generateRecommendations, adminRecommendationRuns,
+            listPlans, savePlan, archivePlan, subscriptions, changeSubscription, processPayment, billing,
+            analytics, adminUsers, updateUser, auditTrail,
+            apiRequest,
         }}>
             {children}
         </DataContext.Provider>
@@ -204,4 +297,3 @@ export const DataProvider = ({ children }) => {
 };
 
 export const useData = () => useContext(DataContext);
-    

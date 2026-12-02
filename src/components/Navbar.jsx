@@ -25,16 +25,24 @@ export default function Navbar() {
     const links = [
         { label: 'Home', path: '/' },
         { label: 'Movies', path: '/movies' },
+        { label: 'Genres', path: '/genres' },
+        { label: 'Actors', path: '/actors' },
+        ...(isLoggedIn
+            ? [
+                { label: 'Watchlist', path: '/watchlist' },
+                { label: 'For You', path: '/recommendations' },
+                { label: 'Plans', path: '/subscription' },
+                { label: 'My Plan', path: '/my-subscription' },
+                { label: 'Billing', path: '/billing' },
+                { label: 'Profile', path: '/profile' }
+            ]
+            : []),
         ...(isAdmin
             ? [
                 { label: 'Dashboard', path: '/dashboard' },
-                { label: 'Admin', path: '/admin' }
-            ]
-            : []),
-        ...(isLoggedIn
-            ? [
-                { label: 'Profile', path: '/profile' },
-                { label: 'Subscription', path: '/subscription' }
+                { label: 'Admin', path: '/admin' },
+                { label: 'Users', path: '/admin/users' },
+                { label: 'Reports', path: '/reports' }
             ]
             : [])
     ];
@@ -147,12 +155,10 @@ export default function Navbar() {
                                     : 'Logout'}
                             </button>
                         ) : (
-                            <Link
-                                to="/login"
-                                className="rf-nav-auth"
-                            >
-                                Login
-                            </Link>
+                            <>
+                                <Link to="/login" className="rf-nav-auth">Login</Link>
+                                <Link to="/register" className="rf-nav-auth">Register</Link>
+                            </>
                         )}
 
                         <button
@@ -227,12 +233,10 @@ export default function Navbar() {
                                     : 'Logout'}
                             </button>
                         ) : (
-                            <Link
-                                to="/login"
-                                onClick={closeDrawer}
-                            >
-                                Login
-                            </Link>
+                            <>
+                                <Link to="/login" onClick={closeDrawer}>Login</Link>
+                                <Link to="/register" onClick={closeDrawer}>Register</Link>
+                            </>
                         )}
 
                         <button
