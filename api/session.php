@@ -1,67 +1,37 @@
 <?php
 declare(strict_types=1);
 
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-header('X-Content-Type-Options: nosniff');
-
-ini_set('session.use_strict_mode', '1');
-ini_set('session.use_only_cookies', '1');
-
-session_name('RWANDAFLIXSESSID');
-
-session_set_cookie_params([
-    'lifetime' => 0,
-    'path' => '/RwandaFlix/',
-    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-    'httponly' => true,
-    'samesite' => 'Lax'
-]);
-
-if (!session_start()) {
-    http_response_code(500);
-    echo json_encode(['error' => 'Session unavailable']);
-    exit;
-}
-
-if (empty($_SESSION['user_id'])) {
-    echo json_encode(['authenticated' => false]);
-    exit;
-}
+require_once '/var/www/RwandaFlix/backend/src/api_bootstrap.php';
+apiHeaders();
+apiMethod('GET');
 
 try {
-    require_once '/var/www/RwandaFlix/backend/config/database.php';
-
-    $pdo = getDatabaseConnection();
-
+    $pdo = apiDb();
+    apiStartSession();
+    if (empty($_SESSION['user_id'])) {
+        apiJson(200, ['authenticated' => false]);
+    }
     $stmt = $pdo->prepare(
-        'SELECT id, name, email, role FROM users WHERE id = ? LIMIT 1'
+        'SELECT id, name, username, email, role, status FROM users WHERE id = ? LIMIT 1'
     );
-
-    $stmt->execute([$_SESSION['user_id']]);
+    $stmt->execute([(int) $_SESSION['user_id']]);
     $user = $stmt->fetch();
-
-    if (!$user) {
+    if (!$user || ($user['status'] ?? 'active') !== 'active') {
         $_SESSION = [];
         session_destroy();
-
-        echo json_encode(['authenticated' => false]);
-        exit;
+        apiJson(200, ['authenticated' => false]);
     }
-
-    echo json_encode([
+    apiJson(200, [
         'authenticated' => true,
         'user' => [
             'id' => (int) $user['id'],
             'name' => $user['name'],
+            'username' => $user['username'],
             'email' => $user['email'],
-            'role' => $user['role']
-        ]
+            'role' => $user['role'],
+            'status' => $user['status'],
+        ],
     ]);
-
-} catch (Throwable $error) {
-    error_log('RwandaFlix session: ' . $error->getMessage());
-
-    http_response_code(500);
-    echo json_encode(['error' => 'Internal server error']);
+} catch (Throwable $e) {
+    apiHandleError($e, 'session');
 }

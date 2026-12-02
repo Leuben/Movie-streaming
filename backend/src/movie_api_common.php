@@ -1,116 +1,11 @@
 <?php
 declare(strict_types=1);
 
-// Private helpers. NEVER put this file or database.env inside Apache's DocumentRoot.
-require_once __DIR__ . '/../config/database.php';
-
-function apiHeaders(): void
-{
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store');
-    header('X-Content-Type-Options: nosniff');
-}
-
-function apiJson(int $code, array $payload): never
-{
-    http_response_code($code);
-    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    exit;
-}
-
-function apiMethod(string $expected): void
-{
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== $expected) {
-        header('Allow: ' . $expected);
-        apiJson(405, ['error' => 'Method not allowed']);
-    }
-}
-
-function apiStartSession(): void
-{
-    if (session_status() === PHP_SESSION_ACTIVE) {
-        return;
-    }
-    ini_set('session.use_strict_mode', '1');
-    ini_set('session.use_only_cookies', '1');
-    session_name('RWANDAFLIXSESSID');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path' => '/RwandaFlix/',
-        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-    if (!session_start()) {
-        apiJson(500, ['error' => 'Session unavailable']);
-    }
-}
-
-/** Re-check the database role for EVERY administrative request. */
-function apiRequireAdmin(PDO $pdo): array
-{
-    apiStartSession();
-    $id = $_SESSION['user_id'] ?? null;
-    if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
-        apiJson(401, ['error' => 'Please log in first']);
-    }
-    $stmt = $pdo->prepare('SELECT id, name, role FROM users WHERE id = ? LIMIT 1');
-    $stmt->execute([(int) $id]);
-    $user = $stmt->fetch();
-    if (!$user || $user['role'] !== 'admin') {
-        apiJson(403, ['error' => 'Administrator access required']);
-    }
-    return $user;
-}
-
-/** CSRF token is required in addition to an authenticated admin session. */
-function apiVerifyAdminMutation(): void
-{
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    $host = $_SERVER['HTTP_HOST'] ?? '';
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    if ($origin !== '' && !hash_equals($scheme . '://' . $host, $origin)) {
-        apiJson(403, ['error' => 'Cross-origin request rejected']);
-    }
-    $fetchSite = strtolower($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '');
-    if ($fetchSite !== '' && !in_array($fetchSite, ['same-origin', 'none'], true)) {
-        apiJson(403, ['error' => 'Cross-site request rejected']);
-    }
-    $givenToken = $_POST['csrf_token'] ?? null;
-    $sessionToken = $_SESSION['rwandaflix_admin_csrf'] ?? null;
-    if (!is_string($givenToken) || !is_string($sessionToken)
-        || !hash_equals($sessionToken, $givenToken)) {
-        apiJson(403, ['error' => 'Invalid security token. Please refresh and retry.']);
-    }
-}
-
-/** A DB record never exposes its private on-disk filenames to the frontend. */
-function apiMovieArray(array $row): array
-{
-    $id = (int) $row['id'];
-    $root = '/RwandaFlix/api/media.php?id=' . $id . '&type=';
-    return [
-        'id' => $id,
-        'title' => $row['title'],
-        'genre' => $row['genre'],
-        'rating' => (float) $row['rating'],
-        'description' => $row['description'],
-        'poster' => $root . 'poster',
-        'video' => $root . 'movie',
-        'trailerUrl' => $row['trailer_url'] ?? '',
-        'isFeatured' => (bool) $row['is_featured'],
-        'createdAt' => $row['created_at'] ?? null,
-    ];
-}
-
-function apiPositiveId(mixed $value): int
-{
-    if (!is_scalar($value) || filter_var($value, FILTER_VALIDATE_INT) === false
-        || (int) $value < 1) {
-        apiJson(400, ['error' => 'A valid movie ID is required']);
-    }
-    return (int) $value;
-}
+/**
+ * Movie-specific helpers. Generic session/auth/validation/upload helpers live
+ * in api_bootstrap.php so that no logic is duplicated across endpoints.
+ */
+require_once __DIR__ . '/api_bootstrap.php';
 
 /** Only accept genuine YouTube links and normalize to youtube.com/watch?v=<id>. */
 function apiYoutubeUrl(string $input): string
@@ -146,69 +41,108 @@ function apiYoutubeUrl(string $input): string
     return 'https://www.youtube.com/watch?v=' . $id;
 }
 
-function apiStorageDir(string $kind): string
+/** Public movie representation: never exposes private on-disk filenames. */
+function apiMovieArray(array $row): array
 {
-    return '/var/www/RwandaFlix/storage/' . $kind;
+    $id = (int) $row['id'];
+    $root = '/RwandaFlix/api/media.php?id=' . $id . '&type=';
+    return [
+        'id' => $id,
+        'title' => $row['title'],
+        'genre' => $row['genre'],
+        'rating' => (float) $row['rating'],
+        'description' => $row['description'],
+        'poster' => $root . 'poster',
+        'video' => $root . 'movie',
+        'trailerUrl' => $row['trailer_url'] ?? '',
+        'isFeatured' => (bool) ($row['is_featured'] ?? false),
+        'releaseDate' => $row['release_date'] ?? null,
+        'runtimeMinutes' => isset($row['runtime_minutes']) ? (int) $row['runtime_minutes'] : null,
+        'language' => $row['language'] ?? 'English',
+        'popularity' => (int) ($row['popularity'] ?? 0),
+        'availability' => $row['availability'] ?? 'available',
+        'publicationStatus' => $row['publication_status'] ?? 'published',
+        'createdAt' => $row['created_at'] ?? null,
+    ];
 }
 
-class ApiUploadException extends RuntimeException {}
+/** A movie is publicly visible only when both publication and availability allow it. */
+function apiMovieIsPubliclyAvailable(array $movie): bool
+{
+    return ($movie['publication_status'] ?? null) === 'published'
+        && ($movie['availability'] ?? null) === 'available';
+}
 
-/** Validates MIME, size, and actual upload before moving to private storage. */
+/**
+ * Check the current session against the users table for an active administrator.
+ * Never use a role supplied in request parameters or a stale session role.
+ */
+function apiIsCurrentAdministrator(PDO $pdo): bool
+{
+    apiStartSession();
+    $id = $_SESSION['user_id'] ?? null;
+    if (!(is_int($id) || (is_string($id) && ctype_digit($id)))) {
+        return false;
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT role, status FROM users WHERE id = ? LIMIT 1'
+    );
+    $stmt->execute([(int) $id]);
+    $user = $stmt->fetch();
+
+    return $user !== false
+        && ($user['role'] ?? '') === 'admin'
+        && ($user['status'] ?? '') === 'active';
+}
+
+/** Hide nonpublic movie existence from public callers; active DB admins may inspect it. */
+function apiRequireMovieVisibility(PDO $pdo, array $movie): void
+{
+    if (apiMovieIsPubliclyAvailable($movie) || apiIsCurrentAdministrator($pdo)) {
+        return;
+    }
+    apiJson(404, ['error' => 'Movie not found']);
+}
+
+/** Validate and store a movie video (MP4/WebM) in private storage. */
 function apiStoreUpload(?array $file, string $kind, bool $required): ?string
 {
     if ($file === null || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         if ($required) {
-            throw new ApiUploadException('Please select a ' . ($kind === 'movies' ? 'movie video' : 'poster'), 422);
+            throw new ApiUploadException('Please select a movie video', 422);
         }
         return null;
     }
     if (!is_int($file['error'] ?? null) || $file['error'] !== UPLOAD_ERR_OK) {
-        if (($file['error'] ?? null) === UPLOAD_ERR_INI_SIZE
-            || ($file['error'] ?? null) === UPLOAD_ERR_FORM_SIZE) {
-            throw new ApiUploadException('File exceeds the PHP upload limit', 413);
-        }
-        throw new ApiUploadException('File upload failed; please try again', 422);
+        $code = in_array($file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 413 : 422;
+        throw new ApiUploadException('File upload failed; please try again', $code);
     }
-    $isVideo = $kind === 'movies';
-    $maxBytes = $isVideo ? 1024 * 1024 * 1024 : 5 * 1024 * 1024;
+    $maxBytes = 1024 * 1024 * 1024;
     if (!is_int($file['size'] ?? null) || $file['size'] <= 0 || $file['size'] > $maxBytes) {
-        throw new ApiUploadException($isVideo ? 'Video must be 1 GB or smaller' : 'Poster must be 5 MB or smaller', 413);
+        throw new ApiUploadException('Video must be 1 GB or smaller', 413);
     }
     $tmp = $file['tmp_name'] ?? '';
     if (!is_string($tmp) || !is_uploaded_file($tmp)) {
         throw new ApiUploadException('Invalid upload', 422);
     }
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
-    $allowed = $isVideo
-        ? ['video/mp4' => 'mp4', 'video/webm' => 'webm']
-        : ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $allowed = ['video/mp4' => 'mp4', 'video/webm' => 'webm'];
     if (!is_string($mime) || !array_key_exists($mime, $allowed)) {
-        throw new ApiUploadException($isVideo ? 'Use an MP4 or WebM movie' : 'Use a JPEG, PNG, or WebP poster', 422);
+        throw new ApiUploadException('Use an MP4 or WebM movie', 422);
     }
-    if (!$isVideo) {
-        $imageInfo = @getimagesize($tmp);
-        if ($imageInfo === false) {
-            throw new ApiUploadException('Poster is not a valid image', 422);
-        }
-    }
-    $dir = apiStorageDir($kind);
+    $dir = apiStorageDir('movies');
     if (!is_dir($dir) || !is_writable($dir)) {
         error_log('RwandaFlix storage unavailable: ' . $dir);
         throw new ApiUploadException('Upload storage is not configured', 500);
     }
     $name = bin2hex(random_bytes(20)) . '.' . $allowed[$mime];
     $destination = $dir . '/' . $name;
-    // Copy into a newly created destination file instead of renaming a /tmp
-    // upload: the destination must inherit the persistent SELinux directory label.
     $source = @fopen($tmp, 'rb');
-    if ($source === false) {
-        error_log('RwandaFlix failed to read temporary upload');
-        throw new ApiUploadException('Could not read uploaded file', 500);
-    }
     $target = @fopen($destination, 'xb');
-    if ($target === false) {
-        fclose($source);
-        error_log('RwandaFlix failed to create private destination file');
+    if ($source === false || $target === false) {
+        if ($source !== false) fclose($source);
+        if ($target !== false) fclose($target);
         throw new ApiUploadException('Could not save uploaded file', 500);
     }
     $written = stream_copy_to_stream($source, $target);
@@ -216,19 +150,8 @@ function apiStoreUpload(?array $file, string $kind, bool $required): ?string
     fclose($target);
     if ($written !== $file['size']) {
         @unlink($destination);
-        error_log('RwandaFlix failed to copy full upload');
         throw new ApiUploadException('Could not save complete uploaded file', 500);
     }
     chmod($destination, 0640);
     return $name;
-}
-
-function apiRemoveStorage(?string $name, string $kind): void
-{
-    if ($name !== null && preg_match('/^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|webm)$/D', $name)) {
-        $path = apiStorageDir($kind) . '/' . $name;
-        if (is_file($path) && !unlink($path)) {
-            error_log('RwandaFlix could not remove old media file');
-        }
-    }
 }

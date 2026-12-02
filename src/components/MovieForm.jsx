@@ -4,151 +4,209 @@ import {
     MenuItem, TextField, Typography
 } from '@mui/material';
 import { useData } from '../context/DataContent';
-
-const genres = [
-    'Action', 'Drama', 'Sci-Fi', 'Comedy', 'Thriller',
-    'Documentary', 'Romance', 'Horror', 'Animation', 'Other'
-];
+import { useNotifications } from '../context/NotificationContext';
+import {
+    validateRequired, validateRating, validateFile, validateVideo, validateYoutubeUrl
+} from '../utils/validation';
 
 export default function MovieForm({ movie = null, onSaved, onCancel }) {
-    const { addMovie, updateMovie } = useData();
-    const [title, setTitle] = useState('');
-    const [genre, setGenre] = useState('Action');
-    const [description, setDescription] = useState('');
-    const [rating, setRating] = useState('8.0');
-    const [trailerUrl, setTrailerUrl] = useState('');
-    const [isFeatured, setIsFeatured] = useState(false);
+    const { saveMovie, listGenres, listActors, saveThumbnails } = useData();
+    const { notify } = useNotifications();
+
+    const [genres, setGenres] = useState([]);
+    const [actors, setActors] = useState([]);
+    const [cast, setCast] = useState([]);
+    const [form, setForm] = useState({
+        title: '', genre: 'Action', description: '', rating: '8.0',
+        releaseDate: '', runtimeMinutes: '', language: 'English', trailerUrl: '',
+        isFeatured: false, publicationStatus: 'published', availability: 'available',
+    });
     const [posterFile, setPosterFile] = useState(null);
     const [movieFile, setMovieFile] = useState(null);
+    const [thumbFiles, setThumbFiles] = useState([]);
     const [posterPreview, setPosterPreview] = useState('');
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState('');
     const [message, setMessage] = useState('');
 
     useEffect(() => {
-        setTitle(movie?.title ?? '');
-        setGenre(movie?.genre ?? 'Action');
-        setDescription(movie?.description ?? '');
-        setRating(String(movie?.rating ?? 8));
-        setTrailerUrl(movie?.trailerUrl ?? '');
-        setIsFeatured(Boolean(movie?.isFeatured));
+        listGenres().then((result) => {
+            if (result.success) setGenres((result.genres || []).map((item) => item.name));
+            else notify(result.error || 'Unable to load genres for the movie form.', 'error');
+        });
+        listActors().then((result) => {
+            if (result.success) setActors(result.actors || []);
+            else notify(result.error || 'Unable to load cast members for the movie form.', 'error');
+        });
+    }, [listGenres, listActors]);
+
+    useEffect(() => {
+        setForm({
+            title: movie?.title ?? '',
+            genre: movie?.genre ?? 'Action',
+            description: movie?.description ?? '',
+            rating: String(movie?.rating ?? 8),
+            releaseDate: movie?.releaseDate ?? '',
+            runtimeMinutes: movie?.runtimeMinutes ?? '',
+            language: movie?.language ?? 'English',
+            trailerUrl: movie?.trailerUrl ?? '',
+            isFeatured: Boolean(movie?.isFeatured),
+            publicationStatus: movie?.publicationStatus ?? 'published',
+            availability: movie?.availability ?? 'available',
+        });
+        setCast([]);
         setPosterFile(null);
         setMovieFile(null);
-        setError('');
+        setThumbFiles([]);
         setMessage('');
     }, [movie]);
 
     useEffect(() => {
         if (!posterFile) {
             setPosterPreview('');
-            return;
+            return undefined;
         }
         const url = URL.createObjectURL(posterFile);
         setPosterPreview(url);
         return () => URL.revokeObjectURL(url);
     }, [posterFile]);
 
+    const setField = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+    const toggleCast = (actorId) => setCast((prev) => (
+        prev.includes(actorId) ? prev.filter((id) => id !== actorId) : [...prev, actorId]
+    ));
+
+    const validate = () => {
+        if (!validateRequired(form.title, 200) || !validateRequired(form.description, 10000)
+            || !validateRating(form.rating)) {
+            return 'Enter a title, description, and rating from 0 to 10.';
+        }
+        if (!validateYoutubeUrl(form.trailerUrl)) return 'Enter a valid HTTPS YouTube trailer link.';
+        if (!movie && (!posterFile || !movieFile)) return 'A poster and movie video are required for new movies.';
+        if (posterFile && !validateFile(posterFile)) return 'Poster must be a JPG, PNG or WebP image under 5 MB.';
+        if (movieFile && !validateVideo(movieFile)) return 'Movie must be an MP4 or WebM video under 1 GB.';
+        if (thumbFiles.length > 10) return 'Upload at most 10 thumbnails.';
+        if (thumbFiles.some((file) => !validateFile(file))) return 'Thumbnails must be images under 5 MB.';
+        return '';
+    };
+
     const handleSubmit = async (event) => {
         event.preventDefault();
         if (busy) return;
-        setError('');
-        setMessage('');
-
-        const score = Number(rating);
-        if (!title.trim() || !description.trim() || !Number.isFinite(score)
-            || score < 0 || score > 10) {
-            setError('Enter a title, description, and rating from 0 to 10.');
+        const problem = validate();
+        if (problem) {
+            setMessage('');
+            notify(problem, 'error');
             return;
         }
-        if (!movie && (!posterFile || !movieFile)) {
-            setError('A poster and a movie video are required for new movies.');
-            return;
-        }
-        if (posterFile && (posterFile.size > 5 * 1024 * 1024
-            || !['image/jpeg', 'image/png', 'image/webp'].includes(posterFile.type))) {
-            setError('Poster must be a JPG, PNG, or WebP image under 5 MB.');
-            return;
-        }
-        if (movieFile && (movieFile.size > 1024 * 1024 * 1024
-            || !['video/mp4', 'video/webm'].includes(movieFile.type))) {
-            setError('Movie must be an MP4 or WebM video no larger than 1 GB.');
-            return;
-        }
-
-        const formData = new FormData();
-        formData.set('title', title.trim());
-        formData.set('genre', genre);
-        formData.set('description', description.trim());
-        formData.set('rating', String(score));
-        formData.set('trailerUrl', trailerUrl.trim());
-        formData.set('isFeatured', isFeatured ? '1' : '0');
-        if (posterFile) formData.set('poster', posterFile);
-        if (movieFile) formData.set('movie', movieFile);
-
-        const formElement = event.currentTarget;
         setBusy(true);
-        try {
-            const result = movie
-                ? await updateMovie(movie.id, formData)
-                : await addMovie(formData);
-            if (!result.success) {
-                setError(result.error || 'Could not save movie.');
-                return;
-            }
-            setMessage((movie ? 'Movie updated.' : 'Movie uploaded.') + (result.warning || ''));
-            if (!movie) {
-                setTitle('');
-                setDescription('');
-                setGenre('Action');
-                setRating('8.0');
-                setTrailerUrl('');
-                setIsFeatured(false);
-                setPosterFile(null);
-                setMovieFile(null);
-                // Clear native file input values too.
-                if (formElement?.reset) formElement.reset();
-            }
-            onSaved?.(result.movie);
-        } catch (err) {
-            setError(err.message || 'Upload failed.');
-        } finally {
+        setMessage('');
+        const body = new FormData();
+        Object.entries(form).forEach(([key, value]) => {
+            body.set(key, typeof value === 'boolean' ? (value ? '1' : '0') : String(value ?? ''));
+        });
+        body.set('actorIds', JSON.stringify(cast));
+        body.set('actorRoles', JSON.stringify(cast.map(() => 'Cast')));
+        if (posterFile) body.set('poster', posterFile);
+        if (movieFile) body.set('movie', movieFile);
+
+        const result = await saveMovie({ id: movie?.id, form: body });
+        if (!result.success) {
             setBusy(false);
+            notify(result.error, 'error');
+            return;
         }
+        if (thumbFiles.length && result.movie?.id) {
+            const images = await saveThumbnails(result.movie.id, thumbFiles);
+            if (!images.success) notify(images.error, 'warning');
+        }
+        setBusy(false);
+        setMessage(movie ? 'Movie updated.' : 'Movie uploaded.');
+        notify(movie ? 'Movie updated' : 'Movie uploaded');
+        if (!movie) {
+            event.currentTarget.reset();
+            setPosterFile(null);
+            setMovieFile(null);
+            setThumbFiles([]);
+            setCast([]);
+            setForm({
+                title: '', genre: genres[0] ?? 'Action', description: '', rating: '8.0',
+                releaseDate: '', runtimeMinutes: '', language: 'English', trailerUrl: '',
+                isFeatured: false, publicationStatus: 'published', availability: 'available',
+            });
+        }
+        onSaved?.(result.movie);
     };
 
     return (
         <Box component="form" onSubmit={handleSubmit} sx={styles.form}>
             <Typography variant="body2" sx={{ color: 'var(--muted)' }}>
-                {movie ? 'Update details; upload replacement files only if needed.'
-                    : 'Add a movie to MariaDB. Video and poster files are saved privately on the server.'}
+                Records, prices, and media are stored in MySQL and private server storage.
             </Typography>
-            <TextField label="Movie title" required fullWidth value={title}
-                inputProps={{ maxLength: 200 }} onChange={(e) => setTitle(e.target.value)} />
-            <TextField label="Genre" select required fullWidth value={genre}
-                onChange={(e) => setGenre(e.target.value)}>
-                {genres.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+            <TextField label="Movie title" required fullWidth value={form.title}
+                inputProps={{ maxLength: 200 }} onChange={(e) => setField('title', e.target.value)} />
+            <TextField label="Genre" select required fullWidth value={form.genre}
+                onChange={(e) => setField('genre', e.target.value)}>
+                {(genres.length ? genres : ['Action']).map((item) => (
+                    <MenuItem key={item} value={item}>{item}</MenuItem>
+                ))}
             </TextField>
-            <TextField label="Description" required multiline minRows={4} fullWidth
-                value={description} onChange={(e) => setDescription(e.target.value)}
+            <TextField label="Description" required multiline minRows={3} fullWidth
+                value={form.description} onChange={(e) => setField('description', e.target.value)}
                 inputProps={{ maxLength: 10000 }} />
-            <TextField label="Rating (0–10)" type="number" required fullWidth
-                value={rating} onChange={(e) => setRating(e.target.value)}
-                inputProps={{ min: 0, max: 10, step: 0.1 }} />
+            <Box sx={styles.row}>
+                <TextField label="Rating (0–10)" type="number" required sx={styles.grow}
+                    value={form.rating} onChange={(e) => setField('rating', e.target.value)}
+                    inputProps={{ min: 0, max: 10, step: 0.1 }} />
+                <TextField label="Release date" type="date" sx={styles.grow}
+                    InputLabelProps={{ shrink: true }} value={form.releaseDate}
+                    onChange={(e) => setField('releaseDate', e.target.value)} />
+                <TextField label="Runtime (minutes)" type="number" sx={styles.grow}
+                    value={form.runtimeMinutes} onChange={(e) => setField('runtimeMinutes', e.target.value)}
+                    inputProps={{ min: 1, max: 1000 }} />
+            </Box>
+            <TextField label="Language" fullWidth value={form.language}
+                onChange={(e) => setField('language', e.target.value)} inputProps={{ maxLength: 60 }} />
             <TextField label="YouTube trailer link (optional)" type="url" fullWidth
-                placeholder="https://www.youtube.com/watch?v=..."
-                value={trailerUrl} onChange={(e) => setTrailerUrl(e.target.value)}
-                helperText="YouTube watch, share, Shorts, and embed URLs are accepted." />
-            <FormControlLabel control={<Checkbox checked={isFeatured}
-                onChange={(e) => setIsFeatured(e.target.checked)} />}
+                placeholder="https://www.youtube.com/watch?v=..." value={form.trailerUrl}
+                onChange={(e) => setField('trailerUrl', e.target.value)}
+                helperText="Only verified YouTube links are accepted; trailers are labelled as simulated." />
+            <Box sx={styles.row}>
+                <TextField label="Publication" select fullWidth sx={styles.grow}
+                    value={form.publicationStatus}
+                    onChange={(e) => setField('publicationStatus', e.target.value)}>
+                    <MenuItem value="published">Published</MenuItem>
+                    <MenuItem value="draft">Draft</MenuItem>
+                    <MenuItem value="archived">Archived</MenuItem>
+                </TextField>
+                <TextField label="Availability" select fullWidth sx={styles.grow}
+                    value={form.availability}
+                    onChange={(e) => setField('availability', e.target.value)}>
+                    <MenuItem value="available">Available</MenuItem>
+                    <MenuItem value="unavailable">Unavailable</MenuItem>
+                </TextField>
+            </Box>
+            <FormControlLabel control={<Checkbox checked={form.isFeatured}
+                onChange={(e) => setField('isFeatured', e.target.checked)} />}
                 label="Featured on Home page" />
 
+            {actors.length > 0 && (
+                <Box sx={styles.uploadBox}>
+                    <Typography variant="subtitle2">Cast — select actors and roles</Typography>
+                    {actors.map((actor) => (
+                        <FormControlLabel key={actor.id}
+                            control={<Checkbox checked={cast.includes(actor.id)}
+                                onChange={() => toggleCast(actor.id)} />}
+                            label={actor.name} />
+                    ))}
+                </Box>
+            )}
+
             <Box sx={styles.uploadBox}>
-                <Typography variant="subtitle2">Poster image {movie ? '(optional replacement)' : '(required)'}</Typography>
+                <Typography variant="subtitle2">Poster {movie ? '(optional replacement)' : '(required)'}</Typography>
                 <input type="file" accept="image/jpeg,image/png,image/webp"
                     onChange={(e) => setPosterFile(e.target.files?.[0] ?? null)} />
                 {(posterPreview || movie?.poster) && (
-                    <img src={posterPreview || movie.poster} alt="Movie poster preview"
-                        style={styles.poster} />
+                    <img src={posterPreview || movie.poster} alt="Poster preview" style={styles.poster} />
                 )}
             </Box>
             <Box sx={styles.uploadBox}>
@@ -156,17 +214,24 @@ export default function MovieForm({ movie = null, onSaved, onCancel }) {
                 <input type="file" accept="video/mp4,video/webm"
                     onChange={(e) => setMovieFile(e.target.files?.[0] ?? null)} />
                 <Typography variant="caption" sx={{ color: 'var(--muted)' }}>
-                    MP4 (H.264/AAC recommended) or WebM, up to 1 GB.
-                    {movieFile ? ` Selected: ${movieFile.name}` : ''}
+                    MP4 or WebM, up to 1 GB. {movieFile ? `Selected: ${movieFile.name}` : ''}
                 </Typography>
-                {movie?.video && !movieFile && (
-                    <a href={movie.video} target="_blank" rel="noopener noreferrer">
-                        View currently uploaded video
-                    </a>
+            </Box>
+            <Box sx={styles.uploadBox}>
+                <Typography variant="subtitle2">Additional thumbnails (optional, max 10)</Typography>
+                <input type="file" multiple accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setThumbFiles(Array.from(e.target.files || []))} />
+                {thumbFiles.length > 0 && (
+                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                        {thumbFiles.map((file, index) => (
+                            <img key={`${file.name}-${index}`} src={URL.createObjectURL(file)}
+                                alt="Thumbnail preview" style={{ width: 80, height: 55, objectFit: 'cover' }} />
+                        ))}
+                    </Box>
                 )}
             </Box>
+
             {busy && <Box><LinearProgress /><Typography variant="caption">Uploading. Keep this page open...</Typography></Box>}
-            {error && <Alert severity="error">{error}</Alert>}
             {message && <Alert severity="success">{message}</Alert>}
             <Box display="flex" gap={2} flexWrap="wrap">
                 <Button type="submit" variant="contained" disabled={busy}>
@@ -184,6 +249,8 @@ const styles = {
         backgroundColor: 'var(--surface)', padding: '24px', borderRadius: '20px',
         border: '1px solid var(--border)', boxShadow: 'var(--shadow)'
     },
+    row: { display: 'flex', gap: 2, flexWrap: 'wrap' },
+    grow: { flex: '1 1 160px', minWidth: 120 },
     uploadBox: {
         display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
         gap: 1, border: '1px dashed var(--border)', padding: 2, borderRadius: 2

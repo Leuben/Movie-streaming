@@ -1,36 +1,22 @@
 <?php
 declare(strict_types=1);
 
-require_once '/var/www/RwandaFlix/backend/src/movie_api_common.php';
+/** Backwards-compatible summary for the previous dashboard; authoritative data now lives in analytics.php. */
+require_once '/var/www/RwandaFlix/backend/src/api_bootstrap.php';
 apiHeaders();
 apiMethod('GET');
 
 try {
-    $pdo = getDatabaseConnection();
+    $pdo = apiDb();
     apiRequireAdmin($pdo);
-
-    $movies = $pdo->query(
-        'SELECT COUNT(*) AS total_movies,
-                COALESCE(AVG(rating), 0) AS average_rating,
-                COALESCE(SUM(is_featured), 0) AS featured_movies
-         FROM movies'
+    $stats = $pdo->query(
+        'SELECT
+           (SELECT COUNT(*) FROM movies) AS totalMovies,
+           (SELECT ROUND(AVG(rating),2) FROM movies) AS averageRating,
+           (SELECT COUNT(*) FROM users) AS totalUsers,
+           (SELECT COUNT(*) FROM movies WHERE is_featured = 1) AS featuredMovies'
     )->fetch();
-    $users = $pdo->query(
-        "SELECT COUNT(*) AS total_users,
-                COALESCE(SUM(role = 'admin'), 0) AS administrators
-         FROM users"
-    )->fetch();
-
-    apiJson(200, [
-        'stats' => [
-            'totalMovies' => (int) $movies['total_movies'],
-            'averageRating' => round((float) $movies['average_rating'], 1),
-            'featuredMovies' => (int) $movies['featured_movies'],
-            'totalUsers' => (int) $users['total_users'],
-            'administrators' => (int) $users['administrators'],
-        ],
-    ]);
+    apiJson(200, ['stats' => $stats]);
 } catch (Throwable $e) {
-    error_log('RwandaFlix admin stats: ' . $e->getMessage());
-    apiJson(500, ['error' => 'Dashboard statistics unavailable']);
+    apiHandleError($e, 'admin stats');
 }

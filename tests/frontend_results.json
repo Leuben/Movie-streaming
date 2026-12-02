@@ -1,0 +1,356 @@
+{
+  "passed": 70,
+  "failed": 0,
+  "results": [
+    {
+      "name": "route / declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /movies declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /genres declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /actors declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /login declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /register declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /profile declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /watchlist declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /recommendations declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /subscription declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /my-subscription declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /billing declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /dashboard declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /admin declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /admin/users declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "route /reports declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "404 catch-all route declared",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "protected route component used",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "admin guard used",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "theme provider wraps application",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "notification provider wraps application",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "error boundary present",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls movies.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls movie.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls session.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls login.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls register.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls watchlist.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls viewing.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls recommendations.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls subscriptions.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls subscription_plans.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls payment.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls billing.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls analytics.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls admin_movie.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "data layer calls audit.php",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "CSRF token managed in data layer",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "no browser-only demo movie state",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends q parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends genre parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends minRating parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends year parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends sort parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends page parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "catalog sends order parameter",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "pagination control rendered",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "details dialog uses MUI Dialog",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "movie player records simulated viewing",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "trailer link uses HTTPS allow-list",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "movie form validates poster/video",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "movie form supports extended fields",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "movie form supports cast and thumbnails",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "subscription page reads DB plans",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "subscription page finalises simulated outcomes through payment API",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "watchlist page supports filters",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "profile page edits DB profile and password",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "dashboard renders BarChart",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "dashboard renders LineChart",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "dashboard renders AreaChart",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "dashboard renders PieChart",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "reports renders subscription trends",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "reports renders audit trail",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "MUI Snackbar notifications wired",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "validation helpers exported",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "theme persists choice",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "deployed index.html exists",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "deployed JS bundles present",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "deployed CSS bundle present",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "deployed HTML references hashed assets",
+      "status": "PASS",
+      "detail": ""
+    }
+  ]
+}

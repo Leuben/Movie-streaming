@@ -1,5 +1,6 @@
 
 import { Link } from 'react-router-dom';
+import { Alert } from '@mui/material';
 import { useData } from '../context/DataContent';
 import MovieCard from '../components/MovieCard';
 import './Home.scss';
@@ -9,13 +10,13 @@ export default function Home() {
         featuredMovies,
         currentUser,
         movies,
-        isLoggedIn
+        moviesLoading,
+        moviesError,
+        isLoggedIn,
+        isAdmin
     } = useData();
 
-    const user = currentUser || {
-        name: 'Guest',
-        watchlist: []
-    };
+    const user = currentUser;
 
     const featured = featuredMovies[0] || movies[0];
     const trendingMovies = movies.slice(0, 6);
@@ -24,7 +25,14 @@ export default function Home() {
         .slice(0, 6);
 
     return (
-        <main className="rf-home">
+        <div className="rf-home">
+            {moviesError && <Alert severity="error" sx={{ m: 2 }}>{moviesError}</Alert>}
+            {!moviesError && moviesLoading && movies.length === 0 && (
+                <Alert severity="info" sx={{ m: 2 }}>Loading the movie catalogue…</Alert>
+            )}
+            {!moviesError && !moviesLoading && movies.length === 0 && (
+                <Alert severity="info" sx={{ m: 2 }}>No available movies are published yet.</Alert>
+            )}
 
             {/* CINEMATIC HERO */}
             <section className="rf-hero">
@@ -91,11 +99,11 @@ export default function Home() {
                         </Link>
 
                         <Link
-                            to={isLoggedIn ? '/dashboard' : '/login'}
+                            to={isLoggedIn ? (isAdmin ? '/dashboard' : '/profile') : '/login'}
                             className="rf-btn rf-btn-outline"
                         >
                             {isLoggedIn
-                                ? 'My Dashboard'
+                                ? (isAdmin ? 'My Dashboard' : 'My Profile')
                                 : 'Get Started'}
                         </Link>
                     </div>
@@ -270,6 +278,6 @@ export default function Home() {
                 </p>
             </footer>
 
-        </main>
+        </div>
     );
 }

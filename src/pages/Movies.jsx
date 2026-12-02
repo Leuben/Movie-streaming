@@ -1,174 +1,130 @@
-import { useMemo, useState, useEffect } from 'react';
-import { TextField, MenuItem, Pagination, Box } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Alert, Box, MenuItem, Pagination, TextField, Typography } from '@mui/material';
 import { useData } from '../context/DataContent';
 import MovieCard from '../components/MovieCard';
 
 export default function Movies() {
-    const { movies } = useData();
-    const [query, setQuery] = useState('');
-    const [genre, setGenre] = useState('All');
-    const [ratingFilter, setRatingFilter] = useState('All');
-    const [sortOption, setSortOption] = useState('Default');
+    const { catalog, listGenres } = useData();
+    const [genres, setGenres] = useState([]);
+    const [filters, setFilters] = useState({
+        q: '', genre: 'All', minRating: '', year: '', sort: 'popularity', order: 'desc'
+    });
+    const [result, setResult] = useState({ movies: [], total: 0, pages: 1 });
     const [page, setPage] = useState(1);
-    const ITEMS_PER_PAGE = 8;
-
-    const genres = useMemo(
-        () => ['All', ...Array.from(new Set(movies.map((movie) => movie.genre)))],
-        [movies]
-    );
-
-    const filteredAndSortedMovies = useMemo(() => {
-        let result = movies.filter((movie) => {
-            const matchesQuery = movie.title.toLowerCase().includes(query.toLowerCase());
-            const matchesGenre = genre === 'All' || movie.genre === genre;
-            const matchesRating = ratingFilter === 'All' || movie.rating >= Number(ratingFilter);
-            return matchesQuery && matchesGenre && matchesRating;
-        });
-
-        if (sortOption === 'Highest Rated') {
-            result.sort((a, b) => b.rating - a.rating);
-        } else if (sortOption === 'Alphabetical') {
-            result.sort((a, b) => a.title.localeCompare(b.title));
-        }
-        return result;
-    }, [movies, query, genre, ratingFilter, sortOption]);
+    const [error, setError] = useState('');
+    const [genreError, setGenreError] = useState('');
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        setPage(1);
-    }, [query, genre, ratingFilter, sortOption]);
+        listGenres().then((data) => {
+            if (data.success) setGenres(data.genres || []);
+            else setGenreError(data.error || 'Unable to load genre filters.');
+        });
+    }, [listGenres]);
 
-    const pageCount = Math.ceil(filteredAndSortedMovies.length / ITEMS_PER_PAGE);
-    const paginatedMovies = filteredAndSortedMovies.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+    useEffect(() => {
+        const timer = setTimeout(async () => {
+            setLoading(true);
+            const data = await catalog({ ...filters, page });
+            if (data.success) {
+                setResult(data);
+                setError('');
+            } else {
+                setError(data.error || 'Could not load movies');
+            }
+            setLoading(false);
+        }, 180);
+        return () => clearTimeout(timer);
+    }, [catalog, filters, page]);
+
+    const update = (key, value) => {
+        setFilters((prev) => ({ ...prev, [key]: value }));
+        setPage(1);
+    };
+
+    const years = [];
+    const currentYear = new Date().getFullYear();
+    for (let year = currentYear; year >= currentYear - 20; year -= 1) years.push(year);
 
     return (
-        <div style={styles.page}>
-            <header style={styles.header}>
+        <Box sx={styles.page}>
+            <Box sx={styles.header}>
                 <div>
-                    <h1>Movie Library</h1>
-                    <p>Browse all available titles, filter by genre and rating, and sort your results.</p>
+                    <Typography variant="h4" component="h1" fontWeight={800}>Movie Library</Typography>
+                    <Typography sx={{ color: 'var(--muted)' }}>
+                        Search, filter and sort every available title. Results come from the server.
+                    </Typography>
                 </div>
-                <div style={styles.countBadge}>{filteredAndSortedMovies.length} results</div>
-            </header>
+                <Box sx={styles.badge}>{result.total} results</Box>
+            </Box>
 
-            <div style={styles.filters}>
-                <TextField
-                    label="Search movies"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    variant="outlined"
-                    fullWidth
-                />
-                <TextField
-                    select
-                    label="Genre"
-                    value={genre}
-                    onChange={(event) => setGenre(event.target.value)}
-                    variant="outlined"
-                    style={styles.select}
-                >
-                    {genres.map((option) => (
-                        <MenuItem key={option} value={option}>
-                            {option}
-                        </MenuItem>
+            <Box sx={styles.filters}>
+                <TextField label="Search movies" fullWidth value={filters.q}
+                    onChange={(event) => update('q', event.target.value)} />
+                <TextField select label="Genre" fullWidth value={filters.genre}
+                    onChange={(event) => update('genre', event.target.value)}>
+                    <MenuItem value="All">All genres</MenuItem>
+                    {genres.map((genre) => (
+                        <MenuItem key={genre.id} value={genre.name}>{genre.name}</MenuItem>
                     ))}
                 </TextField>
-                <TextField
-                    select
-                    label="Min Rating"
-                    value={ratingFilter}
-                    onChange={(event) => setRatingFilter(event.target.value)}
-                    variant="outlined"
-                    style={styles.select}
-                >
-                    <MenuItem value="All">All Ratings</MenuItem>
+                <TextField select label="Minimum rating" fullWidth value={filters.minRating}
+                    onChange={(event) => update('minRating', event.target.value)}>
+                    <MenuItem value="">Any rating</MenuItem>
                     <MenuItem value="7">7.0+</MenuItem>
                     <MenuItem value="8">8.0+</MenuItem>
                     <MenuItem value="9">9.0+</MenuItem>
                 </TextField>
-                <TextField
-                    select
-                    label="Sort By"
-                    value={sortOption}
-                    onChange={(event) => setSortOption(event.target.value)}
-                    variant="outlined"
-                    style={styles.select}
-                >
-                    <MenuItem value="Default">Default</MenuItem>
-                    <MenuItem value="Highest Rated">Highest Rated</MenuItem>
-                    <MenuItem value="Alphabetical">Alphabetical</MenuItem>
+                <TextField select label="Release year" fullWidth value={filters.year}
+                    onChange={(event) => update('year', event.target.value)}>
+                    <MenuItem value="">Any year</MenuItem>
+                    {years.map((year) => <MenuItem key={year} value={year}>{year}</MenuItem>)}
                 </TextField>
-            </div>
+                <TextField select label="Sort by" fullWidth value={filters.sort}
+                    onChange={(event) => update('sort', event.target.value)}>
+                    <MenuItem value="popularity">Popularity</MenuItem>
+                    <MenuItem value="rating">Highest rated</MenuItem>
+                    <MenuItem value="releaseDate">Release date</MenuItem>
+                    <MenuItem value="title">Title</MenuItem>
+                    <MenuItem value="newest">Newest added</MenuItem>
+                </TextField>
+                <TextField select label="Order" fullWidth value={filters.order}
+                    onChange={(event) => update('order', event.target.value)}>
+                    <MenuItem value="desc">Descending</MenuItem>
+                    <MenuItem value="asc">Ascending</MenuItem>
+                </TextField>
+            </Box>
 
-            <div style={styles.grid}>
-                {paginatedMovies.map((movie) => (
-                    <MovieCard key={movie.id} movie={movie} />
-                ))}
-            </div>
-
-            {pageCount > 1 && (
-                <Box display="flex" justifyContent="center" mt={4}>
-                    <Pagination 
-                        count={pageCount} 
-                        page={page} 
-                        onChange={(e, value) => setPage(value)} 
-                        color="primary" 
-                    />
+            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+            {genreError && <Alert severity="error" sx={{ mb: 2 }}>{genreError}</Alert>}
+            {loading ? (
+                <Typography sx={{ p: 3 }}>Loading movies...</Typography>
+            ) : result.movies.length === 0 ? (
+                <Alert severity="info">No movies match your filters.</Alert>
+            ) : (
+                <Box sx={styles.grid}>
+                    {result.movies.map((movie) => <MovieCard key={movie.id} movie={movie} />)}
                 </Box>
             )}
-        </div>
+
+            {result.pages > 1 && (
+                <Box display="flex" justifyContent="center" mt={4}>
+                    <Pagination count={result.pages} page={page}
+                        onChange={(_event, value) => setPage(value)} color="primary" />
+                </Box>
+            )}
+        </Box>
     );
 }
 
-
 const styles = {
-    page: {
-        padding: 'clamp(12px, 3vw, 24px)',
-        width: '100%',
-        minWidth: 0,
-        maxWidth: '100%',
-        margin: '0 auto'
-    },
-
-    header: {
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: '16px',
-        flexWrap: 'wrap',
-        marginBottom: '28px'
-    },
-
-    countBadge: {
-        padding: '10px 16px',
-        borderRadius: '999px',
-        backgroundColor: 'var(--surface)',
-        border: '1px solid var(--border)',
-        color: '#d6a64c',
-        fontWeight: 700
-    },
-
-    filters: {
-        display: 'grid',
-        gridTemplateColumns:
-            'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
-        gap: '16px',
-        marginBottom: '32px',
-        width: '100%',
-        minWidth: 0
-    },
-
-    select: {
-        width: '100%',
-        minWidth: 0
-    },
-
-    grid: {
-        display: 'grid',
-        gridTemplateColumns:
-            'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-        gap: '24px',
-        width: '100%',
-        minWidth: 0,
-        alignItems: 'stretch'
-    }
+    page: { p: 'clamp(12px, 3vw, 24px)', width: '100%', minWidth: 0 },
+    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        gap: 2, flexWrap: 'wrap', mb: 3 },
+    badge: { px: 2, py: 1, borderRadius: 99, background: 'var(--surface)',
+        border: '1px solid var(--border)', color: '#d6a64c', fontWeight: 700 },
+    filters: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+        gap: 2, mb: 4 },
+    grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+        gap: 3, alignItems: 'stretch' }
 };

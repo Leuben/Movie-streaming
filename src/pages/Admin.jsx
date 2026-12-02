@@ -1,83 +1,105 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    Alert, Box, Button, Dialog, DialogActions, DialogContent,
-    DialogContentText, DialogTitle, Typography
+    Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent,
+    DialogTitle, MenuItem, TextField, Typography
 } from '@mui/material';
 import MovieForm from '../components/MovieForm';
 import { useData } from '../context/DataContent';
+import { useNotifications } from '../context/NotificationContext';
 
 export default function Admin() {
-    const { movies, moviesLoading, moviesError, refreshMovies, isAdmin, isLoggedIn, deleteMovie } = useData();
-    const [editing, setEditing] = useState(null);
-    const [deleteTarget, setDeleteTarget] = useState(null);
-    const [deleting, setDeleting] = useState(false);
-    const [actionError, setActionError] = useState('');
-    const [actionMessage, setActionMessage] = useState('');
+    const {
+        adminMovies, refreshMovies, archiveMovie, restoreMovie, setMovieStatus,
+        isAdmin, isLoggedIn
+    } = useData();
+    const { notify } = useNotifications();
 
-    const confirmDelete = async () => {
-        if (!deleteTarget || deleting) return;
-        setDeleting(true);
-        setActionError('');
-        const result = await deleteMovie(deleteTarget.id);
-        if (!result.success) {
-            setActionError(result.error || 'Unable to delete this movie.');
-        } else {
-            setActionMessage('Movie removed from MariaDB and stored files deleted.');
-            if (editing?.id === deleteTarget.id) setEditing(null);
-        }
-        setDeleteTarget(null);
-        setDeleting(false);
+    const [movies, setMovies] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [editing, setEditing] = useState(null);
+    const [target, setTarget] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    const load = async () => {
+        const result = await adminMovies();
+        if (result.movies) setMovies(result.movies);
+        else setError(result.error || 'Unable to load movies');
+        setLoading(false);
     };
 
-    if (!isLoggedIn || !isAdmin) {
-        return (
-            <Box sx={styles.card}>
-                <h1>Administrator access required</h1>
-                <p>Only an authorized RwandaFlix admin can manage movies.</p>
-                <Link to="/login">Login</Link>
-            </Box>
-        );
+    useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+    const softArchive = async () => {
+        if (!target || busy) return;
+        setBusy(true);
+        const result = await archiveMovie(target.id);
+        setBusy(false);
+        setTarget(null);
+        notify(result.success ? 'Movie archived (row and files preserved)' : result.error,
+            result.success ? 'success' : 'error');
+        if (result.success) { await load(); await refreshMovies(); }
+    };
+
+    const restore = async (movie) => {
+        const result = await restoreMovie(movie.id);
+        notify(result.success ? 'Movie restored' : result.error, result.success ? 'success' : 'error');
+        if (result.success) { await load(); await refreshMovies(); }
+    };
+
+    const changeStatus = async (movie, field, value) => {
+        const payload = {
+            publicationStatus: movie.publicationStatus,
+            availability: movie.availability
+        };
+        payload[field] = value;
+        const result = await setMovieStatus(movie.id, payload.publicationStatus, payload.availability);
+        notify(result.success ? 'Status updated' : result.error, result.success ? 'success' : 'error');
+        if (result.success) { await load(); await refreshMovies(); }
+    };
+
+    if (isLoggedIn && !isAdmin) {
+        return <Alert severity="error" sx={{ m: 3 }}>Administrator access required.</Alert>;
+    }
+    if (!isLoggedIn) {
+        return <Alert severity="warning" sx={{ m: 3 }}>
+            Please <Link to="/login">sign in</Link> as an administrator.
+        </Alert>;
     }
 
     return (
         <Box sx={styles.page}>
-            <Typography variant="h4" component="h1" fontWeight={800} gutterBottom>
-                RwandaFlix Admin Panel
-            </Typography>
-            <Typography sx={{ color: 'var(--muted)', marginBottom: 3 }}>
-                Upload movies and posters, manage YouTube trailers, and edit the live movie library.
-            </Typography>
-            {actionError && <Alert severity="error" sx={{ mb: 2 }}>{actionError}</Alert>}
-            {actionMessage && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setActionMessage('')}>
-                {actionMessage}
-            </Alert>}
-            {moviesError && <Alert severity="warning" sx={{ mb: 2 }}>{moviesError}</Alert>}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                <div>
+                    <Typography variant="h4" component="h1" fontWeight={800}>Admin Panel</Typography>
+                    <Typography sx={{ color: 'var(--muted)' }}>
+                        Uploads are validated and streamed through PHP into private storage; records live in MySQL.
+                        Deletion is a soft archive — nothing is destroyed.
+                    </Typography>
+                </div>
+                <Button variant="outlined" onClick={load}>Refresh</Button>
+            </Box>
+            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
             <Box sx={styles.grid}>
                 <Box sx={styles.card}>
                     <Typography variant="h6" mb={2}>
-                        {editing ? `Edit movie #${editing.id}` : 'Add New Movie'}
+                        {editing ? `Edit: ${editing.title}` : 'Add New Movie'}
                     </Typography>
                     <MovieForm
                         key={editing?.id ?? 'new'}
                         movie={editing}
-                        onSaved={() => {
-                            setActionError('');
-                            if (editing) setEditing(null);
-                        }}
+                        onSaved={() => { setEditing(null); load(); }}
                         onCancel={() => setEditing(null)}
                     />
                 </Box>
 
                 <Box sx={styles.card}>
-                    <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                        <Typography variant="h6">Current Movies ({movies.length})</Typography>
-                        <Button variant="outlined" size="small" onClick={refreshMovies}>Refresh</Button>
-                    </Box>
-                    {moviesLoading && <Typography>Loading movies...</Typography>}
-                    {!moviesLoading && movies.length === 0 && (
-                        <Typography>No movies in MariaDB yet. Upload your first movie on the left.</Typography>
+                    <Typography variant="h6" mb={2}>All movies ({movies.length})</Typography>
+                    {loading && <Typography>Loading movies...</Typography>}
+                    {!loading && movies.length === 0 && (
+                        <Typography>No movies yet. Upload the first one on the left.</Typography>
                     )}
                     <Box component="ul" sx={styles.movieList}>
                         {movies.map((movie) => (
@@ -86,23 +108,42 @@ export default function Admin() {
                                 <Box flex={1} minWidth={0}>
                                     <Typography fontWeight={700}>{movie.title}</Typography>
                                     <Typography variant="body2" sx={{ color: 'var(--muted)' }}>
-                                        {movie.genre} • ⭐ {Number(movie.rating).toFixed(1)}
-                                        {movie.isFeatured ? ' • Featured' : ''}
+                                        {movie.genre} • ★ {Number(movie.rating).toFixed(1)}
+                                        {' • '}{movie.viewCount} views • {movie.watchlistCount} saves
                                     </Typography>
-                                    <Box display="flex" gap={1} mt={1} flexWrap="wrap">
-                                        <a href={movie.video} target="_blank" rel="noopener noreferrer">Watch movie</a>
-                                        {movie.trailerUrl && (
-                                            <a href={movie.trailerUrl} target="_blank" rel="noopener noreferrer">YouTube trailer</a>
-                                        )}
+                                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+                                        <Chip size="small" label={movie.publicationStatus}
+                                            color={movie.publicationStatus === 'published' ? 'success' : 'default'} />
+                                        <Chip size="small" label={movie.availability} />
+                                    </Box>
+                                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+                                        <TextField select size="small" label="Publication"
+                                            value={movie.publicationStatus} sx={{ minWidth: 130 }}
+                                            onChange={(e) => changeStatus(movie, 'publicationStatus', e.target.value)}>
+                                            <MenuItem value="published">Published</MenuItem>
+                                            <MenuItem value="draft">Draft</MenuItem>
+                                            <MenuItem value="archived">Archived</MenuItem>
+                                        </TextField>
+                                        <TextField select size="small" label="Availability"
+                                            value={movie.availability} sx={{ minWidth: 130 }}
+                                            onChange={(e) => changeStatus(movie, 'availability', e.target.value)}>
+                                            <MenuItem value="available">Available</MenuItem>
+                                            <MenuItem value="unavailable">Unavailable</MenuItem>
+                                        </TextField>
                                     </Box>
                                 </Box>
-                                <Box display="flex" gap={1} flexWrap="wrap">
-                                    <Button variant="outlined" size="small" onClick={() => {
-                                        setEditing(movie); setActionError('');
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                    <Button size="small" variant="outlined" onClick={() => {
+                                        setEditing(movie);
                                         window.scrollTo?.({ top: 0, behavior: 'smooth' });
                                     }}>Edit</Button>
-                                    <Button variant="outlined" size="small" color="error"
-                                        onClick={() => setDeleteTarget(movie)}>Delete</Button>
+                                    {movie.publicationStatus === 'archived' ? (
+                                        <Button size="small" variant="outlined" color="success"
+                                            onClick={() => restore(movie)}>Restore</Button>
+                                    ) : (
+                                        <Button size="small" variant="outlined" color="error"
+                                            onClick={() => setTarget(movie)}>Archive</Button>
+                                    )}
                                 </Box>
                             </Box>
                         ))}
@@ -110,18 +151,16 @@ export default function Admin() {
                 </Box>
             </Box>
 
-            <Dialog open={Boolean(deleteTarget)} onClose={() => !deleting && setDeleteTarget(null)}>
-                <DialogTitle>Delete movie permanently?</DialogTitle>
+            <Dialog open={Boolean(target)} onClose={() => !busy && setTarget(null)}>
+                <DialogTitle>Archive “{target?.title}”?</DialogTitle>
                 <DialogContent>
-                    <DialogContentText>
-                        This deletes “{deleteTarget?.title}” from MariaDB and removes its uploaded
-                        poster and video files. This action cannot be undone.
-                    </DialogContentText>
+                    This hides the movie from the public catalogue. The database row, uploaded poster,
+                    video and viewing history are preserved and can be restored later.
                 </DialogContent>
                 <DialogActions>
-                    <Button disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
-                    <Button disabled={deleting} onClick={confirmDelete} color="error" variant="contained">
-                        {deleting ? 'Deleting...' : 'Delete permanently'}
+                    <Button disabled={busy} onClick={() => setTarget(null)}>Cancel</Button>
+                    <Button disabled={busy} color="error" variant="contained" onClick={softArchive}>
+                        {busy ? 'Archiving...' : 'Archive movie'}
                     </Button>
                 </DialogActions>
             </Dialog>
@@ -130,12 +169,22 @@ export default function Admin() {
 }
 
 const styles = {
-    page: { padding: '24px' },
-    grid: { display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) minmax(0,1fr)' }, gap: 3 },
-    card: { background: 'var(--surface)', border: '1px solid var(--border)',
-        borderRadius: '14px', boxShadow: 'var(--shadow)', p: 2.5 },
-    movieList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 1 },
-    movieItem: { display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap',
-        borderBottom: '1px solid var(--border)', padding: '12px 0' },
+    page: { p: 3 },
+    grid: {
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(0, 1fr)' },
+        gap: 3
+    },
+    card: {
+        background: 'var(--surface)', border: '1px solid var(--border)',
+        borderRadius: '20px', boxShadow: 'var(--shadow)', p: 2.5, minWidth: 0
+    },
+    movieList: {
+        listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 1
+    },
+    movieItem: {
+        display: 'flex', gap: 1.5, alignItems: 'flex-start', flexWrap: 'wrap',
+        borderBottom: '1px solid var(--border)', padding: '12px 0'
+    },
     poster: { width: 58, height: 82, objectFit: 'cover', borderRadius: 6 }
 };
