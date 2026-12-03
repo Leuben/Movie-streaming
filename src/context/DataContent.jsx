@@ -165,9 +165,14 @@ export const DataProvider = ({ children }) => {
         method: 'DELETE', json: { id }, csrf: true
     }));
     const listActors = wrap(async (q = '') => apiRequest(`actors.php?q=${encodeURIComponent(q)}`));
+    const getActorDetails = wrap(async (id) => apiRequest(`actors.php?id=${encodeURIComponent(id)}`));
     const saveActor = wrap(async (actor) => {
         const form = new FormData();
-        form.set('_method', actor.id ? 'PUT' : 'POST');
+        if (actor.id) {
+            form.set('_method', 'PUT');
+        } else {
+            form.delete('_method');
+        }
         Object.entries(actor).forEach(([key, value]) => {
             if (value !== undefined && value !== null && key !== 'photo') form.set(key, String(value));
         });
@@ -283,7 +288,7 @@ export const DataProvider = ({ children }) => {
             updateMovie: (id, form) => saveMovie({ id, form }),
             deleteMovie: archiveMovie,
             listGenres, saveGenre, removeGenre,
-            listActors, saveActor, removeActor, saveThumbnails, removeThumbnail,
+            listActors, getActorDetails, saveActor, removeActor, saveThumbnails, removeThumbnail,
             getProfile, updateProfile, uploadPhoto, changePassword, savePreferences,
             watchlist, watchlistError, watchlistIds, refreshWatchlist, addToWatchlist, removeFromWatchlist, filteredWatchlist,
             recordView, viewingHistory, recommendations, generateRecommendations, adminRecommendationRuns,
